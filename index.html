@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NSE Shortlist</title><style>body{background:#eff4f2;color:#16382f;font:16px system-ui;margin:5vw auto;max-width:840px;padding:16px}section,article{background:white;padding:20px;border-radius:12px;margin:12px 0}input,button{padding:9px;margin:5px}button{cursor:pointer}h1{font-size:38px}</style></head><body><div id="root">Loading React…</div><script crossorigin src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script><script crossorigin src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script><script>
+const e=React.createElement;
+function App(){
+ const [owned,setOwned]=React.useState(localStorage.getItem('deskOwned')||''),[rows,setRows]=React.useState([]),[status,msg]=React.useState('Import daily equity candles to scan.'),[multiple,setMultiple]=React.useState(1.5);
+ async function scan(file){
+ try{
+ const groups=new Map();
+ for(const line of (await file.text()).trim().split(/\r?\n/)){
+ const [s,t,p,date,h,l,c,v]=line.trim().split(',');
+ if(t!=='EQUITY'||p!=='1d')continue;
+ if(!s||!Number.isFinite(Date.parse(date))||![h,l,c,v].every(x=>x&&Number.isFinite(+x))||+l<=0||+c<+l||+c>+h||+v<0)throw Error('Invalid candle');
+ if(!groups.has(s))groups.set(s,new Map());
+ if(groups.get(s).has(date))throw Error('Duplicate candle');
+ groups.get(s).set(date,{date,h:+h,c:+c,v:+v});
+ }
+ let out=[],latest='';
+ for(const bars of groups.values())for(const d of bars.keys())if(d>latest)latest=d;
+ for(const [s,bars] of groups){
+ const a=[...bars.values()].sort((a,b)=>a.date.localeCompare(b.date)),b=a.pop(),prior=a.slice(-20);
+ if(b.date!==latest||prior.length<20)continue;
+ const high=Math.max(...prior.map(x=>x.h)),avg=prior.reduce((n,x)=>n+x.v,0)/20;
+ if(avg>0&&b.c>high&&b.v>=multiple*avg)out.push({s,...b,high,ratio:b.v/avg});
+ }
+ out.sort((a,b)=>b.ratio-a.ratio);setRows(out);
+ msg(groups.size+' equities scanned · '+(latest||'No daily data')+' · '+out.length+' qualifying setups');
+ for(const r of out){const k='alert:'+r.s+r.date;if(window.Notification&&Notification.permission==='granted'&&!localStorage.getItem(k)){new Notification(r.s+' swing breakout',{body:'Close ₹'+r.c+' · '+r.date});localStorage.setItem(k,'1')}}
+ }catch(err){setRows([]);msg(err.message)}
+ }
+ return e('main',null,e('h1',null,'NSE equity shortlist'),e('section',null,e('label',null,'My holdings (comma-separated symbols)',e('input',{value:owned,onChange:x=>{setOwned(x.target.value);localStorage.setItem('deskOwned',x.target.value)}})),e('p',null,'Rule: close above the previous 20 sessions’ high.'),e('label',null,'Minimum volume / 20-day average',e('input',{type:'number',min:0.1,step:0.1,value:multiple,onChange:x=>{setMultiple(x.target.value);setRows([]);msg('Import candles again to apply your threshold.')}})),e('p',null,'CSV columns: symbol,type,period,time,high,low,close,volume. Use EQUITY and 1d.'),e('input',{type:'file',accept:'.csv',onChange:x=>{if(x.target.files[0]&&+multiple>0)scan(x.target.files[0]);x.target.value=''}}),e('button',{onClick:async()=>msg(window.Notification?'Browser alerts: '+await Notification.requestPermission():'Notifications unavailable in this browser')},'Enable browser alerts')),e('p',{role:'status'},status),rows.map(r=>e('article',{key:r.s},e('strong',null,r.s+' · '+(owned.toUpperCase().split(',').map(x=>x.trim()).includes(r.s)?'Already owned':'Watchlist candidate')),e('p',null,'Closed at ₹'+r.c+' above ₹'+r.high+' on '+r.ratio.toFixed(2)+'× average volume.'))))
+}
+ReactDOM.createRoot(document.getElementById('root')).render(e(App));
+</script></body></html>
